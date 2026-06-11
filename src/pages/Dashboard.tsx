@@ -2,7 +2,8 @@ import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { SearchIcon, ArrowRightIcon, BarChart3Icon, GlobeIcon, TrendingUpIcon } from "lucide-react";
 import AnalysesCard from "../components/AnalysesCard";
-import { dummyAnalysisData } from "../assets/assets";
+import { api } from "../lib/api";
+import { authStorage } from "../lib/auth";
 
 interface AnalysisSummary {
     _id: string;
@@ -19,17 +20,16 @@ interface AnalysisSummary {
 }
 
 export default function Dashboard() {
-    const user = { name: "John Doe", plan: "free", analysisCount: 2 };
+    const user = authStorage.getUser<{ name: string; plan: string }>();
     const navigate = useNavigate();
     const [url, setUrl] = useState("");
     const [analyses, setAnalyses] = useState<AnalysisSummary[]>([]);
     const [loading, setLoading] = useState(true);
 
     const fetchRecent = async () => {
-        setTimeout(() => {
-            setAnalyses(dummyAnalysisData);
-            setLoading(false);
-        }, 1000);
+        const { analyses } = await api.analyses.recent();
+        setAnalyses(analyses);
+        setLoading(false);
     };
 
     const handleAnalyze = (e: React.SubmitEvent) => {
@@ -41,7 +41,6 @@ export default function Dashboard() {
 
     const completedAnalyses = analyses.filter((a) => a.status === "completed");
     const avgScore = completedAnalyses.length ? Math.round(completedAnalyses.reduce((sum, a) => sum + a.overallScore, 0) / completedAnalyses.length) : 0;
-    // const totalIssues = completedAnalyses.length;
 
     const getScoreClass = (s: number) => {
         if (s >= 80) return "score-good";
@@ -50,21 +49,27 @@ export default function Dashboard() {
     };
 
     useEffect(() => {
-        (async () => await fetchRecent())();
-    }, []);
+        (async () => {
+            try {
+                await fetchRecent();
+            } catch {
+                setLoading(false);
+                authStorage.clearSession();
+                navigate("/login");
+            }
+        })();
+    }, [navigate]);
 
     return (
         <div className="min-h-screen pt-16 md:pt-24 bg-background">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-                {/* Header */}
                 <div className="mb-8">
                     <h1 className="text-2xl sm:text-3xl font-medium text-foreground mb-1">
-                        Welcome back, <span className="gradient-text">{user?.name}</span>
+                        Welcome back, <span className="gradient-text">{user?.name || "User"}</span>
                     </h1>
                     <p className="text-muted-foreground text-sm">Analyze websites and boost your SEO performance.</p>
                 </div>
 
-                {/* Quick Analyze */}
                 <form onSubmit={handleAnalyze} className="mb-10" style={{ animationDelay: "100ms" }}>
                     <div className="border border-primary/20 rounded-full p-2 flex items-center gap-2 max-w-2xl">
                         <div className="flex items-center gap-3 flex-1 px-3">
@@ -78,7 +83,6 @@ export default function Dashboard() {
                     </div>
                 </form>
 
-                {/* Stats */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-10">
                     <div className="glass rounded-2xl p-5 flex items-center gap-4">
                         <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center text-primary">
@@ -103,13 +107,12 @@ export default function Dashboard() {
                             <BarChart3Icon size={22} />
                         </div>
                         <div>
-                            <p className="text-2xl font-bold text-foreground">{user?.plan === "free" ? `${5 - (user?.analysisCount || 0)}` : "∞"}</p>
+                            <p className="text-2xl font-bold text-foreground">{user?.plan === "free" ? `${Math.max(0, 5 - analyses.length)}` : "8"}</p>
                             <p className="text-xs text-muted-foreground">Scans Left Today</p>
                         </div>
                     </div>
                 </div>
 
-                {/* Recent Analyses */}
                 <div style={{ animationDelay: "300ms" }}>
                     <div className="flex items-center justify-between mb-5">
                         <h2 className="text-lg font-semibold text-foreground">Recent Analyses</h2>

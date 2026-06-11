@@ -1,8 +1,8 @@
-/* eslint-disable react-hooks/exhaustive-deps */
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { SearchIcon, GlobeIcon, FileSearchIcon, BrainIcon, CheckCircleIcon, AlertCircle, Loader2, ArrowRightIcon } from "lucide-react";
+import toast from "react-hot-toast";
+import { api } from "../lib/api";
 
 const STEPS = [
     { icon: <GlobeIcon size={22} />, label: "Connecting to browser", desc: "Creating cloud browser session..." },
@@ -17,11 +17,9 @@ export default function Analyze() {
     const [currentStep, setCurrentStep] = useState(0);
     const [error, setError] = useState("");
     const [searchParams] = useSearchParams();
-    const pollRef = useRef<any>(null);
-
     const navigate = useNavigate();
 
-    const handleAnalyze = async (submitUrl?: string) => {
+    const handleAnalyze = useCallback(async (submitUrl?: string) => {
         const targetUrl = submitUrl || url;
         if (!targetUrl.trim()) return;
 
@@ -29,32 +27,41 @@ export default function Analyze() {
         setAnalyzing(true);
         setCurrentStep(0);
 
-        setTimeout(() => setCurrentStep(1), 1000);
-        setTimeout(() => setCurrentStep(2), 3000);
-        setTimeout(() => setCurrentStep(3), 6000);
-        setTimeout(() => {
-            setAnalyzing(false);
-            navigate(`/report/id123`);
-        }, 8000);
-    };
+        const stepTimer = window.setInterval(() => {
+            setCurrentStep((prev) => Math.min(prev + 1, 3));
+        }, 1000);
 
-    const handleSubmit = (e: React.SubmitEvent) => {
+        try {
+            const { analysis } = await api.analyses.create({ url: targetUrl.trim() });
+            window.clearInterval(stepTimer);
+            setCurrentStep(3);
+            setTimeout(() => {
+                setAnalyzing(false);
+                navigate(`/report/${analysis._id}`);
+            }, 500);
+        } catch (err) {
+            window.clearInterval(stepTimer);
+            setAnalyzing(false);
+            const message = err instanceof Error ? err.message : "Analysis failed";
+            setError(message);
+            toast.error(message);
+        }
+    }, [navigate, url]);
+
+    const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
-        handleAnalyze();
+        void handleAnalyze();
     };
 
     useEffect(() => {
         const prefillUrl = searchParams.get("url");
         if (prefillUrl) {
-            (() => setUrl(prefillUrl))();
-            // Auto-start if URL is provided
-            setTimeout(() => handleAnalyze(prefillUrl), 500);
+            setUrl(prefillUrl);
+            setTimeout(() => {
+                void handleAnalyze(prefillUrl);
+            }, 300);
         }
-
-        return () => {
-            if (pollRef.current) clearInterval(pollRef.current);
-        };
-    }, []);
+    }, [handleAnalyze, searchParams]);
 
     return (
         <div className="min-h-screen pt-16 md:pt-24 bg-background">
@@ -79,42 +86,16 @@ export default function Analyze() {
                             <div className="border border-primary/20 rounded-full p-1.5 px-2 flex items-center gap-2">
                                 <div className="flex items-center gap-3 flex-1 px-3">
                                     <SearchIcon size={20} className="text-muted-foreground shrink-0" />
-                                    <input
-                                        type="text"
-                                        value={url}
-                                        onChange={(e) => setUrl(e.target.value)}
-                                        placeholder="Enter website URL (e.g., example.com)"
-                                        className="w-full bg-transparent text-foreground placeholder-muted-foreground outline-none text-base py-3"
-                                        id="analyze-url-input"
-                                        autoFocus
-                                    />
+                                    <input type="text" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Enter website URL (e.g., example.com)" className="w-full bg-transparent text-foreground placeholder-muted-foreground outline-none text-base py-3" id="analyze-url-input" autoFocus />
                                 </div>
                                 <button type="submit" className="bg-primary px-6 py-3 rounded-full flex items-center gap-2 text-primary-foreground text-sm hover:opacity-90 transition-opacity shrink-0" id="analyze-submit-btn" style={{ color: "var(--background)" }}>
                                     Analyze <ArrowRightIcon className="text-background size-4 shrink-0" />
                                 </button>
                             </div>
                         </form>
-
-                        <div className="mt-6 text-center text-sm text-muted-foreground">
-                            Examples:{" "}
-                            {["github.com", "stripe.com", "vercel.com"].map((ex, i) => (
-                                <span key={ex}>
-                                    <button
-                                        onClick={() => {
-                                            setUrl(ex);
-                                        }}
-                                        className="text-primary hover:underline"
-                                    >
-                                        {ex}
-                                    </button>
-                                    {i < 2 ? ", " : ""}
-                                </span>
-                            ))}
-                        </div>
                     </div>
                 ) : (
                     <div>
-                        {/* Analyzing State */}
                         <div className="text-center mb-12">
                             <h2 className="text-2xl font-medium text-foreground">Analyzing Your Website</h2>
                             <div className="flex justify-center items-center gap-2 mt-2">
@@ -123,7 +104,6 @@ export default function Analyze() {
                             </div>
                         </div>
 
-                        {/* Progress Steps */}
                         <div className="max-w-md mx-auto space-y-4">
                             {STEPS.map((step, i) => {
                                 const isComplete = i < currentStep;
@@ -132,10 +112,7 @@ export default function Analyze() {
 
                                 return (
                                     <div key={step.label} className={`flex items-center gap-4 p-4 rounded-xl transition-all ${isCurrent ? "glass-strong border-primary/30" : isComplete ? "glass opacity-60" : "glass opacity-30"}`}>
-                                        <div
-                                            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${isComplete ? "bg-success/15 text-success" : isCurrent ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}
-                                            style={isCurrent ? { color: "var(--background)" } : {}}
-                                        >
+                                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${isComplete ? "bg-success/15 text-success" : isCurrent ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`} style={isCurrent ? { color: "var(--background)" } : {}}>
                                             {isComplete ? <CheckCircleIcon size={20} /> : step.icon}
                                         </div>
                                         <div className="flex-1">
@@ -147,11 +124,10 @@ export default function Analyze() {
                                 );
                             })}
                         </div>
-
-                        <p className="text-center text-xs text-muted-foreground mt-8">This may take 15-30 seconds depending on the website.</p>
                     </div>
                 )}
             </div>
         </div>
     );
 }
+

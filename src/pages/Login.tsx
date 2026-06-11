@@ -1,16 +1,36 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Mail, Lock, Loader2, ChartNoAxesColumnIcon, User2Icon } from "lucide-react";
+import toast from "react-hot-toast";
+import { api } from "../lib/api";
+import { authStorage } from "../lib/auth";
 
 export default function Login({ state }: { state: string }) {
+    const navigate = useNavigate();
     const [isLoginState, setIsLoginState] = useState(state === "login");
     const [name, setName] = useState("");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
-    const [loading] = useState(false);
+    const [loading, setLoading] = useState(false);
 
     const handleSubmit = async (e: React.SubmitEvent) => {
         e.preventDefault();
+        try {
+            setLoading(true);
+            if (isLoginState) {
+                const { token, user } = await api.auth.login({ email, password });
+                authStorage.setSession(token, user);
+            } else {
+                const { token, user } = await api.auth.register({ name, email, password });
+                authStorage.setSession(token, user);
+            }
+            toast.success(isLoginState ? "Signed in successfully" : "Account created successfully");
+            navigate("/dashboard");
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Authentication failed");
+        } finally {
+            setLoading(false);
+        }
     };
 
     return (
